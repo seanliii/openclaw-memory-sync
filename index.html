@@ -1,0 +1,325 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>OpenClaw MemOS — 多Agent跨设备记忆共享</title>
+  <style>
+    *{box-sizing:border-box;margin:0;padding:0}
+    body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;background:#080812;color:#c8d8f0;min-height:100vh}
+    .header{background:linear-gradient(135deg,#0a0a2e,#0d1b4e 60%,#1a0d3e);padding:48px 24px 36px;text-align:center;border-bottom:1px solid #1a2a5a;position:relative}
+    .header h1{font-size:2.2rem;font-weight:700;background:linear-gradient(135deg,#7eb3ff,#b07bff);-webkit-background-clip:text;-webkit-text-fill-color:transparent;margin-bottom:10px}
+    .header p{color:#8899bb;font-size:.95rem;max-width:560px;margin:0 auto}
+    .badge{display:inline-block;background:rgba(80,120,255,.15);color:#7eb3ff;border-radius:20px;padding:4px 14px;font-size:.75rem;margin:12px 4px 0;border:1px solid rgba(80,120,255,.3);font-family:monospace}
+    .container{max-width:1100px;margin:0 auto;padding:32px 20px}
+    .stats-row{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:28px}
+    @media(max-width:600px){.stats-row{grid-template-columns:repeat(2,1fr)}}
+    .stat-card{background:#0d0d22;border:1px solid #1e2a5a;border-radius:12px;padding:18px;text-align:center}
+    .stat-num{font-size:1.6rem;font-weight:700;color:#7eb3ff}
+    .stat-label{font-size:.72rem;color:#556688;margin-top:4px}
+    .arch-viz{background:#0d0d22;border:1px solid #1e2a5a;border-radius:16px;padding:32px 20px;margin-bottom:28px}
+    .arch-grid{display:grid;grid-template-columns:1fr auto 1fr;gap:0;align-items:center;max-width:700px;margin:0 auto}
+    .arch-side{display:flex;flex-direction:column;gap:12px}
+    .arch-side.right{align-items:flex-end}
+    .agent-box{background:#13132e;border:1px solid #2a3a7a;border-radius:10px;padding:14px 18px;min-width:180px;transition:border-color .3s,box-shadow .3s}
+    .agent-box.active{border-color:#3aff9a;box-shadow:0 0 16px rgba(58,255,154,.15)}
+    .agent-box.syncing{border-color:#ffaa3a;animation:pulse-border 1s ease-in-out infinite}
+    @keyframes pulse-border{0%,100%{box-shadow:0 0 8px rgba(255,170,58,.3)}50%{box-shadow:0 0 24px rgba(255,170,58,.6)}}
+    .agent-label{font-size:.7rem;color:#556688;margin-bottom:4px;letter-spacing:.08em}
+    .agent-name-big{font-size:.95rem;font-weight:700;color:#b0c8ff}
+    .agent-meta{font-size:.72rem;color:#667799;margin-top:4px}
+    .status-dot{display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:5px;background:#3aff9a;animation:blink 2s ease-in-out infinite}
+    .status-dot.offline{background:#666;animation:none}
+    .status-dot.sync{background:#ffaa3a}
+    @keyframes blink{0%,100%{opacity:1}50%{opacity:.4}}
+    .arch-center{display:flex;flex-direction:column;align-items:center;padding:0 20px}
+    .memos-box{background:linear-gradient(135deg,#1a1060,#0d1a50);border:2px solid #4a6aff;border-radius:14px;padding:20px 24px;text-align:center;min-width:160px;box-shadow:0 0 32px rgba(74,106,255,.2)}
+    .memos-icon{font-size:2rem;margin-bottom:6px}
+    .memos-label{font-size:.7rem;color:#7eb3ff;letter-spacing:.1em}
+    .memos-name{font-size:1rem;font-weight:700;color:#c0d8ff}
+    .conn-row{display:flex;align-items:center;gap:4px;margin:10px 0}
+    .conn-line{width:36px;height:2px;background:linear-gradient(90deg,#4a6aff,#7eb3ff)}
+    .conn-label{font-size:.62rem;color:#4a6aff;padding:0 4px}
+    .memory-feed{background:#0d0d22;border:1px solid #1e2a5a;border-radius:16px;padding:24px;margin-bottom:28px}
+    .feed-header{display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;flex-wrap:wrap;gap:8px}
+    .feed-controls{display:flex;gap:8px;flex-wrap:wrap}
+    .btn{background:rgba(80,120,255,.15);border:1px solid rgba(80,120,255,.3);color:#7eb3ff;padding:6px 14px;border-radius:8px;cursor:pointer;font-size:.8rem;transition:all .2s}
+    .btn:hover{background:rgba(80,120,255,.3)}
+    .btn.green{background:rgba(58,255,154,.12);border-color:rgba(58,255,154,.3);color:#3aff9a}
+    .btn.green:hover{background:rgba(58,255,154,.25)}
+    .btn.orange{background:rgba(255,170,58,.12);border-color:rgba(255,170,58,.3);color:#ffaa3a}
+    .feed-list{display:flex;flex-direction:column;gap:8px;max-height:280px;overflow-y:auto}
+    .feed-list::-webkit-scrollbar{width:4px}
+    .feed-list::-webkit-scrollbar-thumb{background:#2a3a6a;border-radius:2px}
+    .memory-item{background:#111128;border:1px solid #1e2a4a;border-radius:8px;padding:10px 14px;display:flex;gap:12px;align-items:flex-start;animation:fadeIn .4s ease}
+    @keyframes fadeIn{from{opacity:0;transform:translateY(-8px)}to{opacity:1;transform:translateY(0)}}
+    .mi-source{font-size:.68rem;font-weight:700;padding:2px 8px;border-radius:4px;min-width:60px;text-align:center;flex-shrink:0;margin-top:1px}
+    .mi-source.cloud{background:rgba(80,120,255,.2);color:#7eb3ff}
+    .mi-source.local{background:rgba(58,255,154,.15);color:#3aff9a}
+    .mi-source.mobile{background:rgba(255,170,58,.15);color:#ffaa3a}
+    .mi-content{font-size:.82rem;color:#b0c0e0;line-height:1.4;flex:1}
+    .mi-time{font-size:.68rem;color:#445566;margin-left:auto;white-space:nowrap}
+    .config-gen{background:#0d0d22;border:1px solid #1e2a5a;border-radius:16px;padding:24px;margin-bottom:28px}
+    .config-form{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-bottom:20px}
+    @media(max-width:600px){.config-form{grid-template-columns:1fr}}
+    .form-group{display:flex;flex-direction:column;gap:6px}
+    .form-group label{font-size:.75rem;color:#667799;letter-spacing:.06em}
+    .form-group input,.form-group select{background:#111128;border:1px solid #2a3a6a;border-radius:8px;color:#c8d8f0;padding:9px 12px;font-size:.85rem;font-family:monospace;transition:border-color .2s}
+    .form-group input:focus,.form-group select:focus{outline:none;border-color:#4a6aff}
+    .form-group select option{background:#111128}
+    .code-block{background:#0a0a18;border:1px solid #1a2a5a;border-radius:10px;padding:18px;font-family:'Courier New',monospace;font-size:.8rem;color:#7eb3ff;line-height:1.6;position:relative;overflow-x:auto;white-space:pre}
+    .copy-btn{position:absolute;top:10px;right:10px;background:rgba(80,120,255,.2);border:1px solid rgba(80,120,255,.3);color:#7eb3ff;padding:4px 10px;border-radius:6px;cursor:pointer;font-size:.75rem;transition:all .2s}
+    .copy-btn:hover{background:rgba(80,120,255,.4)}
+    .copy-btn.copied{background:rgba(58,255,154,.2);color:#3aff9a;border-color:rgba(58,255,154,.3)}
+    .setup-guide{background:#0d0d22;border:1px solid #1e2a5a;border-radius:16px;padding:24px;margin-bottom:28px}
+    .step{display:flex;gap:16px;padding:16px 0;border-bottom:1px solid #1a2a4a}
+    .step:last-child{border-bottom:none}
+    .step-num{width:28px;height:28px;border-radius:50%;background:rgba(80,120,255,.2);border:1px solid rgba(80,120,255,.4);color:#7eb3ff;display:flex;align-items:center;justify-content:center;font-size:.8rem;font-weight:700;flex-shrink:0;margin-top:2px}
+    .step-body h3{font-size:.9rem;color:#b0c8ff;margin-bottom:6px}
+    .step-body p{font-size:.82rem;color:#778899;line-height:1.5;margin-bottom:8px}
+    .inline-code{display:inline-block;background:#0a0a18;border:1px solid #1e2a4a;border-radius:4px;padding:2px 7px;font-family:monospace;font-size:.78rem;color:#7eb3ff}
+    .live-badge{display:inline-flex;align-items:center;gap:6px;background:rgba(58,255,154,.1);border:1px solid rgba(58,255,154,.25);color:#3aff9a;border-radius:20px;padding:4px 12px;font-size:.72rem}
+    .live-dot{width:6px;height:6px;border-radius:50%;background:#3aff9a;animation:blink 1.5s infinite}
+    .credit{text-align:center;padding:20px;font-size:.75rem;color:#445566;border-top:1px solid #1a2a4a}
+    .credit a{color:#556688;text-decoration:none}
+    .credit a:hover{color:#7eb3ff}
+    h2{color:#7eb3ff;font-size:1rem;margin-bottom:16px}
+  </style>
+</head>
+<body>
+<div class="header">
+  <h1>🧠 OpenClaw MemOS</h1>
+  <p>多 Agent 跨设备记忆共享 — 让你的云端虾和本地虾共用同一个大脑</p>
+  <div>
+    <span class="badge">MemOS v1.2</span>
+    <span class="badge">Multi-Agent</span>
+    <span class="badge">Cross-Device</span>
+    <span class="badge">Self-Hosted</span>
+  </div>
+</div>
+<div class="container">
+  <div class="stats-row">
+    <div class="stat-card"><div class="stat-num" id="stat-agents">3</div><div class="stat-label">在线 Agent</div></div>
+    <div class="stat-card"><div class="stat-num" id="stat-memories">0</div><div class="stat-label">共享记忆条数</div></div>
+    <div class="stat-card"><div class="stat-num" id="stat-syncs">0</div><div class="stat-label">今日同步次数</div></div>
+    <div class="stat-card"><div class="stat-num">&lt;50ms</div><div class="stat-label">平均同步延迟</div></div>
+  </div>
+
+  <div class="arch-viz">
+    <div class="feed-header" style="margin-bottom:20px">
+      <h2 style="margin:0">🏗️ 架构图 — 实时同步演示</h2>
+      <span class="live-badge"><span class="live-dot"></span>LIVE</span>
+    </div>
+    <div class="arch-grid">
+      <div class="arch-side">
+        <div class="agent-box active" id="agent-cloud">
+          <div class="agent-label">AGENT 01</div>
+          <div class="agent-name-big">☁️ 云端虾</div>
+          <div class="agent-meta"><span class="status-dot" id="dot-cloud"></span>OpenClaw @ VPS</div>
+          <div class="agent-meta" style="margin-top:6px;font-size:.68rem;color:#445566" id="cloud-last">最后同步: 刚刚</div>
+        </div>
+        <div class="agent-box" id="agent-mobile">
+          <div class="agent-label">AGENT 03</div>
+          <div class="agent-name-big">📱 手机虾</div>
+          <div class="agent-meta"><span class="status-dot sync" id="dot-mobile"></span>ZeroClaw @ Pi</div>
+          <div class="agent-meta" style="margin-top:6px;font-size:.68rem;color:#445566" id="mobile-last">最后同步: 3s 前</div>
+        </div>
+      </div>
+      <div class="arch-center">
+        <div class="conn-row"><div class="conn-line" style="transform:rotate(180deg)"></div><div class="conn-label">读写</div><div class="conn-line"></div></div>
+        <div class="memos-box">
+          <div class="memos-icon">🧠</div>
+          <div class="memos-label">MEMORY POOL</div>
+          <div class="memos-name">MemOS API</div>
+          <div style="font-size:.68rem;color:#556688;margin-top:6px" id="pool-count">0 条记忆</div>
+        </div>
+        <div class="conn-row"><div class="conn-line" style="transform:rotate(180deg)"></div><div class="conn-label">读写</div><div class="conn-line"></div></div>
+      </div>
+      <div class="arch-side right">
+        <div class="agent-box" id="agent-local">
+          <div class="agent-label">AGENT 02</div>
+          <div class="agent-name-big">💻 本地虾</div>
+          <div class="agent-meta"><span class="status-dot" id="dot-local"></span>OpenClaw @ Mac</div>
+          <div class="agent-meta" style="margin-top:6px;font-size:.68rem;color:#445566" id="local-last">最后同步: 1s 前</div>
+        </div>
+        <div class="agent-box" style="border-style:dashed;opacity:.6">
+          <div class="agent-label">AGENT 04</div>
+          <div class="agent-name-big">➕ 添加节点</div>
+          <div class="agent-meta"><span class="status-dot offline"></span>未连接</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="memory-feed">
+    <div class="feed-header">
+      <h2 style="margin:0">📡 实时记忆流</h2>
+      <div class="feed-controls">
+        <button class="btn green" onclick="addMemory('cloud')">☁️ 云端写入</button>
+        <button class="btn" onclick="addMemory('local')">💻 本地写入</button>
+        <button class="btn orange" onclick="addMemory('mobile')">📱 手机写入</button>
+      </div>
+    </div>
+    <div class="feed-list" id="feed-list"></div>
+  </div>
+
+  <div class="config-gen">
+    <h2>⚙️ 配置生成器 — 一键生成你的 MemOS 配置</h2>
+    <div class="config-form">
+      <div class="form-group"><label>MEMOS_API_URL</label><input type="text" id="cfg-url" value="http://your-server:8080" oninput="updateConfig()"></div>
+      <div class="form-group"><label>MEMOS_USER_ID（共享记忆池 ID）</label><input type="text" id="cfg-uid" value="shrimp-001" oninput="updateConfig()"></div>
+      <div class="form-group"><label>MEMOS_TOKEN</label><input type="text" id="cfg-token" value="memos_token_xxx" oninput="updateConfig()"></div>
+      <div class="form-group"><label>多 Agent 模式</label><select id="cfg-multi" onchange="updateConfig()"><option value="true">开启（推荐）</option><option value="false">关闭</option></select></div>
+      <div class="form-group"><label>当前 Agent ID</label><input type="text" id="cfg-agentid" value="cloud-agent" oninput="updateConfig()"></div>
+      <div class="form-group"><label>记忆同步间隔</label><select id="cfg-interval" onchange="updateConfig()"><option value="30">30 秒</option><option value="60" selected>60 秒</option><option value="300">5 分钟</option></select></div>
+    </div>
+    <div style="position:relative">
+      <pre class="code-block" id="config-output"></pre>
+      <button class="copy-btn" id="copy-cfg-btn" onclick="copyConfig()">复制</button>
+    </div>
+  </div>
+
+  <div class="setup-guide">
+    <h2>🚀 五步搭建双 Agent 共享记忆（V2EX 实战复刻）</h2>
+    <div class="steps">
+      <div class="step">
+        <div class="step-num">1</div>
+        <div class="step-body">
+          <h3>部署 MemOS 服务端</h3>
+          <p>在你的 VPS 上一键部署 MemOS API 服务，这是记忆池的核心。</p>
+          <pre class="code-block" style="font-size:.75rem">docker run -d --name memos -p 8080:8080 \
+  -e SECRET_KEY=your_secret \
+  -v ~/.memos:/data \
+  ghcr.io/usememos/memos:latest</pre>
+        </div>
+      </div>
+      <div class="step">
+        <div class="step-num">2</div>
+        <div class="step-body">
+          <h3>安装 Cloud Plugin（两端都要）</h3>
+          <p>云端和本地的 OpenClaw 都需要安装官方 Cloud Plugin，这是连接记忆池的桥梁。</p>
+          <p><span class="inline-code">openclaw plugin install cloud-memory</span></p>
+        </div>
+      </div>
+      <div class="step">
+        <div class="step-num">3</div>
+        <div class="step-body">
+          <h3>配置环境变量（两端用同一 USER_ID）</h3>
+          <p>关键：两端设置相同的 MEMOS_USER_ID，指向同一个记忆池；AGENT_ID 不同用于区分身份。</p>
+          <pre class="code-block" style="font-size:.75rem"># 云端 OpenClaw ~/.openclaw/.env
+MEMOS_API_URL=http://your-vps:8080
+MEMOS_USER_ID=shrimp-001
+MEMOS_AGENT_ID=cloud-agent
+MEMOS_TOKEN=your_token
+MEMOS_MULTI_AGENT_MODE=true
+MEMOS_SYNC_INTERVAL=60
+
+# 本地 OpenClaw ~/.openclaw/.env（USER_ID 相同！）
+MEMOS_API_URL=http://your-vps:8080
+MEMOS_USER_ID=shrimp-001
+MEMOS_AGENT_ID=local-agent
+MEMOS_TOKEN=your_token
+MEMOS_MULTI_AGENT_MODE=true</pre>
+        </div>
+      </div>
+      <div class="step">
+        <div class="step-num">4</div>
+        <div class="step-body">
+          <h3>验证跨设备记忆</h3>
+          <p>在云端 OpenClaw 对话一些信息，然后在本地问 Agent "你知道我刚才说了什么吗？" — 如果能回答，同步成功 ✅</p>
+        </div>
+      </div>
+      <div class="step">
+        <div class="step-num">5</div>
+        <div class="step-body">
+          <h3>（进阶）加入树莓派手机节点</h3>
+          <p>用 ZeroClaw + 飞书机器人把手机也接入记忆池，实现三端同步，Agent 真正变成分布式网络。</p>
+          <p>
+            <a href="https://www.v2ex.com/t/1200100" target="_blank" style="color:#7eb3ff;font-size:.82rem">📖 完整教程 → V2EX t/1200100</a>
+            &nbsp;&nbsp;
+            <a href="https://www.v2ex.com/t/1199304" target="_blank" style="color:#ffaa3a;font-size:.82rem">📱 手机节点 → V2EX t/1199304</a>
+          </p>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+<div class="credit">
+  灵感来源：<a href="https://www.v2ex.com/t/1200100" target="_blank">V2EX @MemOS双Agent实战</a> &nbsp;·&nbsp;
+  由 <a href="#">小蓝虾 🦐</a> 复刻 &nbsp;·&nbsp; 2026.05.29
+</div>
+<script>
+const MEMORIES={
+  cloud:["用户问了 NVDA 最新财报数据，已缓存分析结果","完成竞品价格监控，发现 3 个价格异动","自动发送每日摘要到大象，用时 0.8s","检测到 ProductHunt 新上线 AI 工具 12 个","OpenClaw cron 任务执行完毕，下次触发: 14:00"],
+  local:["用户修改了 SOUL.md，已同步到记忆池","本地搜索完成，结果已写入共享记忆","检测到新文件: dashboard.html，已索引","GitHub push 成功，Pages 已更新","记忆压缩完成，精简了 23 条历史记录"],
+  mobile:["手机摄像头检测到快递，已通知用户","触发了价格监控警报：AAPL 跌破 $210","飞书消息已自动回复（用户离线中）","扫描到新 WiFi 环境，位置已更新","早报生成完毕，已推送到大象"]
+};
+let memCount=0,syncCount=0,startTime=Date.now();
+function now(){const d=new Date();return d.getHours().toString().padStart(2,'0')+':'+d.getMinutes().toString().padStart(2,'0')+':'+d.getSeconds().toString().padStart(2,'0')}
+function addMemory(src){
+  const items=MEMORIES[src];
+  const txt=items[Math.floor(Math.random()*items.length)];
+  const list=document.getElementById('feed-list');
+  const item=document.createElement('div');
+  item.className='memory-item';
+  item.innerHTML='<span class="mi-source '+src+'">'+{cloud:'☁️云端',local:'💻本地',mobile:'📱手机'}[src]+'</span><span class="mi-content">'+txt+'</span><span class="mi-time">'+now()+'</span>';
+  list.insertBefore(item,list.firstChild);
+  if(list.children.length>20)list.removeChild(list.lastChild);
+  memCount++;syncCount++;
+  document.getElementById('stat-memories').textContent=memCount;
+  document.getElementById('stat-syncs').textContent=syncCount;
+  document.getElementById('pool-count').textContent=memCount+' 条记忆';
+  const box=document.getElementById('agent-'+src);
+  if(box){box.classList.add('syncing');setTimeout(()=>box.classList.remove('syncing'),1200)}
+  const el=document.getElementById(src+'-last');
+  if(el)el.textContent='最后同步: 刚刚';
+}
+function updateConfig(){
+  const url=document.getElementById('cfg-url').value;
+  const uid=document.getElementById('cfg-uid').value;
+  const tok=document.getElementById('cfg-token').value;
+  const multi=document.getElementById('cfg-multi').value;
+  const aid=document.getElementById('cfg-agentid').value;
+  const intv=document.getElementById('cfg-interval').value;
+  document.getElementById('config-output').textContent=[
+    '# 添加到 ~/.openclaw/.env',
+    'MEMOS_API_URL='+url,
+    'MEMOS_USER_ID='+uid,
+    'MEMOS_AGENT_ID='+aid,
+    'MEMOS_TOKEN='+tok,
+    'MEMOS_MULTI_AGENT_MODE='+multi,
+    'MEMOS_SYNC_INTERVAL='+intv,
+    '',
+    '# 重启 OpenClaw 后生效',
+    'openclaw gateway restart'
+  ].join('\n');
+}
+function copyConfig(){
+  const txt=document.getElementById('config-output').textContent;
+  navigator.clipboard.writeText(txt).then(()=>{
+    const btn=document.getElementById('copy-cfg-btn');
+    btn.textContent='已复制 ✓';btn.classList.add('copied');
+    setTimeout(()=>{btn.textContent='复制';btn.classList.remove('copied')},2000);
+  });
+}
+// Auto-simulate
+updateConfig();
+const srcs=['cloud','local','mobile'];
+let autoIdx=0;
+function autoSync(){
+  addMemory(srcs[autoIdx%3]);
+  autoIdx++;
+  setTimeout(autoSync,2000+Math.random()*3000);
+}
+setTimeout(autoSync,1200);
+// Update elapsed times
+setInterval(()=>{
+  const secs=Math.floor((Date.now()-startTime)/1000);
+  ['cloud','local','mobile'].forEach(s=>{
+    const el=document.getElementById(s+'-last');
+    if(el&&!el.textContent.includes('刚刚')){}
+  });
+},5000);
+</script>
+</body>
+</html>
